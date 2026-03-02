@@ -5,10 +5,10 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 import keyboard
-import google.generativeai as genai
+import google.genai as genai
 
-genai.configure(api_key="AIzaSyAchDj5YR0afXTmpr2oARXdZYHlDvdR-bk")
-model = genai.GenerativeModel("gemini-1.5-flash")
+
+client = genai.Client(api_key="AIzaSyBpabwC-IuvcrD7eFJyH97ZaiTVeeB8uVw")
 
 BASE_DIR = pathlib.Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "expense" / "data"
@@ -17,21 +17,43 @@ DAILY_PATH = DATA_DIR / "daily.csv"
 
 
 def classify_expense(description):
+    categories = [
+        "Food",
+        "Transport",
+        "Shopping",
+        "Bills",
+        "Entertainment",
+        "Health",
+        "Other"
+    ]
+
     prompt = f"""
-    Classify this expense into one of these categories:
-    Food, Transport, Shopping, Bills, Entertainment, Health, Other.
+    Choose exactly one category from this list:
+    {", ".join(categories)}
 
-    Expense: "{description}"
+    Expense description: "{description}"
 
-    Only return the category name.
+    Respond with ONLY the category name.
     """
 
     try:
-        response = model.generate_content(prompt)
+        response = client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt
+        )
+
+
         category = response.text.strip()
+
+        if category not in categories:
+            return "Other"
+
         return category
-    except Exception:
+
+    except Exception as e:
+        print("error: ", e)
         return "Other"
+
 
 def get_next_index(path):
     if not pathlib.Path(path).exists() or pathlib.Path(path).stat().st_size == 0:
@@ -54,10 +76,10 @@ def input_data(date_input):
     return date, expense_input
 
 
-def save_data(index, date, expense, data_file):
+def save_data(index, date, expense, description, category, data_file):
     with open(data_file, mode="a", newline="") as file:
         writer = csv.writer(file)
-        writer.writerow([index, date, expense])
+        writer.writerow([index, date, expense, description, category])
 
 
 def daily_expense(date):
@@ -118,14 +140,14 @@ def show_tabular_data(path):
     if not pathlib.Path(path).exists():
         print("No data to display.")
         return
-    df = pd.read_csv(path, header=None, names=["index", "Date", "Expense"])
+    df = pd.read_csv(path, header=None, names=["index", "Date", "Expense", "Description", "Category"])
     print(df)
     if path == LOG_PATH:
         modify = input(
             "click m if you want to modify\n d if you want to delete\n enter if you want to exit \n").strip().lower()
         if modify == "m":
             df = pd.read_csv(LOG_PATH, header=None, index_col=0,
-                             names=["index", "Date", "Expense"])
+                             names=["index", "Date", "Expense", "Description", "Category"])
             index_to_modify = (
                 input("Enter the index you want to modify: ").strip())
             date_to_modify = df.loc[int(index_to_modify), 'Date']
@@ -139,7 +161,7 @@ def show_tabular_data(path):
                 "Enter the index you want to delete: ").strip()
             date_to_delete = df.loc[int(index_to_delete), 'Date']
             df = pd.read_csv(LOG_PATH, header=None, index_col=0,
-                             names=["index", "Date", "Expense"])
+                             names=["index", "Date", "Expense", "Description", "Category"])
             df = df[df.index != int(index_to_delete)]
             df.to_csv(LOG_PATH, index=True, header=False)
             print(f"Deleted entries for {date_to_delete}.")
@@ -153,6 +175,14 @@ def show_tabular_data(path):
                     if row and int(row[0]) > int(index_to_delete):
                         row[0] = str(int(row[0]) - 1)
                     writer.writerow(row)
+    # with open(LOG_PATH, mode="r") as file:
+    #             reader = csv.reader(file)
+    #             rows = list(reader)
+    #         with open(LOG_PATH, mode="w", newline="") as file:
+    #             writer = csv.writer(file)
+    #             for row in rows:
+    #                 if len(row) < 5:
+    #                     row.append()
 
 # -----------------------------------------------------------------------------------------------------------------
 def expense_Main():
@@ -160,7 +190,7 @@ def expense_Main():
     while True:
         if pathlib.Path(LOG_PATH).exists() and pathlib.Path(LOG_PATH).stat().st_size > 0:
             df = pd.read_csv(LOG_PATH, header=None, names=[
-                             "Index", "Date", "Expense"])
+                             "Index", "Date", "Expense", "Description", "Category"])
             index_series = pd.to_numeric(df["Index"], errors="coerce").dropna()
             last_index = int(index_series.max()) if not index_series.empty else 0
         else:
@@ -174,9 +204,10 @@ def expense_Main():
                 "Enter the date (YYYY-MM-DD) or leave blank for today: ").strip()
             date, expense = input_data(date_input)
             description = input("title: ")
+            category = classify_expense(description)
 
-            save_data(index, date, expense, LOG_PATH)
-            print(f"saved: {date}, {expense}")
+            save_data(index, date, expense, description, category, LOG_PATH)
+            print(f"saved: {date}, {expense}, {description}, {category}")
             daily_expense(date_input)
         elif action == "2":
             date_input = input(
